@@ -1,0 +1,77 @@
+###############################################################################################
+Climate-induced health shocks and their economic implications
+###############################################################################################
+
+Country-year panel, 1990-2023 (GloHEAD: ERA5 climate + World Bank WDI).
+
+Stage 1  Climate -> health shocks --> Annual change in under-5 mortality (%) and in life expectancy (years)
+         regressed on temperature and precipitation.
+Stage 2  Climate (and health shocks) -> economy --> Annual growth of GDP per capita (constant 2015 US$) regressed on
+         temperature and precipitation, then with health shocks added.
+Stage 3  Inequality --> Effects allowed to differ for countries below vs above the median
+         baseline (first-year) GDP per capita.
+
+All models: country fixed effects (time-invariant differences such as
+geography, institutions) and year fixed effects (global shocks such as the
+2008 crisis or COVID-19). Standard errors clustered by country.
+Identification comes from year-to-year deviations of a country's weather
+from its own average, as in Burke, Hsiang & Miguel (Nature, 2015).
+
+#===========================================================================
+import json
+import os
+import numpy as np
+import pandas as pd
+from scipy import stats
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "data", "panel_climate_health_gdp.csv")
+OUT = os.path.join(ROOT, "outputs")
+os.makedirs(OUT, exist_ok=True)
+WINSOR = (0.01, 0.99)       # trim extreme growth/health changes (wars, oil booms)
+
+
+# --------------------------------------------------------------------------
+# Data
+# --------------------------------------------------------------------------
+def winsorize(s, lo=WINSOR[0], hi=WINSOR[1]):
+    a, b = s.quantile([lo, hi])
+    return s.clip(a, b)
+
+
+def build_panel(path=DATA):
+    p = pd.read_csv(path).sort_values(["std_country", "year"]).reset_index(drop=True)
+    g = p.groupby("std_country")
+    consecutive = g["year"].diff() == 1          # changes only across adjacent years
+
+    p["growth_raw"] = np.where(consecutive, 100 * g["gdp_pc_const2015"].transform(
+        lambda s: np.log(s).diff()), np.nan)
+    p["d_u5m_raw"] = np.where(consecutive, 100 * g["u5_mortality"].transform(
+        lambda s: np.log(s).diff()), np.nan)     # % change in under-5 mortality
+    p["d_le_raw"] = np.where(consecutive, g["life_expectancy"].diff(), np.nan)
+    for c in ["growth", "d_u5m", "d_le"]:
+        p[c] = winsorize(p[c + "_raw"])
+
+    p["T"] = p["annual_temp_mean"]
+    p["T2"] = p["T"] ** 2
+    p["P"] = p["annual_precipitation"] / 1000    # metres
+    p["P2"] = p["P"] ** 2
+    p["heat_days"] = p["extreme_heat_days"]
+    p["T_lag"] = np.where(consecutive, g["T"].shift(1), np.nan)
+    p["t"] = p["year"] - 1990
+
+    # Baseline income: first available GDP per capita of each country
+    base = p.dropna(subset=["gdp_pc_const2015"]).groupby("std_country")["gdp_pc_const2015"].first()
+    p["base_gdp"] = p["std_country"].map(base)
+    p["poor"] = (p["base_gdp"] < base.median()).astype(float)
+    p["T_poor"], p["T2_poor"] = p["T"] * p["poor"], p["T2"] * p["poor"]
+    p["heat_poor"] = p["heat_days"] * p["poor"]
+    return p
+
+cd /home/claude/cheg && time python3 code/01_panel_analysis.py 2>&1 | tail -70
+
+
