@@ -1,0 +1,5 @@
+block,features,RMSE_increase_mean,RMSE_increase_sd
+economy,"growth_lag1, log_gdp_lag1",0.4558,0.0518
+climate,"T, heat_days, extreme_cold_days, P, heavy_rain_days",0.1013,0.0358
+context,poor,0.0351,0.024
+health,"d_u5m_lag1, d_le_lag1",0.0143,0.0314

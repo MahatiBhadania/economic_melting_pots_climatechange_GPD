@@ -1,0 +1,16 @@
+model,outcome,n,countries,within_R2,trends
+S1a U5 mortality ~ climate,d_u5m,6149,193,0.0068,False
+S1b Life expectancy ~ climate,d_le,6413,201,0.0013,False
+S1c U5 mortality ~ heat days,d_u5m,6149,193,0.0044,False
+S1d Life expectancy ~ heat days,d_le,6413,201,0.0012,False
+S1e U5 mortality ~ climate x poor,d_u5m,6149,193,0.0111,False
+S2a Growth ~ climate,growth,6017,192,0.0065,False
+S2b Growth ~ climate + health,growth,6017,192,0.0347,False
+S2c Growth ~ heat days,growth,6229,200,0.0005,False
+S2d Growth ~ climate x poor,growth,6229,200,0.0061,False
+S2e Growth ~ heat days x poor,growth,6229,200,0.0006,False
+"R1 Growth ~ climate, country trends",growth,6229,200,0.0025,True
+R2 Growth (not winsorised) ~ climate,growth_raw,6229,200,0.0043,False
+"R3 Growth ~ climate, excl. 2020-21",growth,5845,200,0.0051,False
+R4 Growth ~ climate + lagged T,growth,6229,200,0.0053,False
+"R5 U5 mortality ~ climate, country trends",d_u5m,6149,193,0.0039,True

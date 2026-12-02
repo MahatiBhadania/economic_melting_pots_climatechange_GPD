@@ -1,0 +1,3 @@
+group,mean_temp_C,growth_pp_per_1C,growth_CI,u5m_change_pct_per_1C,u5m_CI
+Below-median baseline income,22.1,-0.185,-0.801 to 0.430,0.119,-0.248 to 0.485
+Above-median baseline income,17.5,-0.134,-0.576 to 0.308,0.642,0.348 to 0.937

@@ -1,0 +1,7 @@
+{
+  "reference_temp_C": 22.1,
+  "growth_effect_without_health": -0.365,
+  "growth_effect_with_health": -0.2638,
+  "share_explained_by_health_pct": 27.7,
+  "optimal_temperature_C": 17.9
+}

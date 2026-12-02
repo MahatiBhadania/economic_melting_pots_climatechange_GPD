@@ -1,0 +1,65 @@
+model,outcome,term,coef,se,ci_low,ci_high,p
+S1a U5 mortality ~ climate,d_u5m,T,0.1623,0.25895,-0.34524,0.66985,0.5316
+S1a U5 mortality ~ climate,d_u5m,T2,0.00487,0.00792,-0.01065,0.02039,0.539
+S1a U5 mortality ~ climate,d_u5m,P,1.17101,0.3166,0.55048,1.79155,0.0003
+S1a U5 mortality ~ climate,d_u5m,P2,-0.20985,0.07238,-0.35172,-0.06798,0.0042
+S1b Life expectancy ~ climate,d_le,T,0.02238,0.02438,-0.02541,0.07017,0.3598
+S1b Life expectancy ~ climate,d_le,T2,-0.00025,0.00085,-0.00191,0.00141,0.77
+S1b Life expectancy ~ climate,d_le,P,-0.13586,0.07166,-0.27632,0.0046,0.0594
+S1b Life expectancy ~ climate,d_le,P2,0.02193,0.01534,-0.00814,0.05199,0.1544
+S1c U5 mortality ~ heat days,d_u5m,heat_days,0.01305,0.00591,0.00147,0.02463,0.0284
+S1c U5 mortality ~ heat days,d_u5m,P,1.11724,0.30151,0.52628,1.70821,0.0003
+S1c U5 mortality ~ heat days,d_u5m,P2,-0.20731,0.07096,-0.34639,-0.06822,0.0039
+S1d Life expectancy ~ heat days,d_le,heat_days,0.0005,0.0011,-0.00165,0.00266,0.6472
+S1d Life expectancy ~ heat days,d_le,P,-0.13617,0.07423,-0.28166,0.00932,0.0681
+S1d Life expectancy ~ heat days,d_le,P2,0.02172,0.01568,-0.00902,0.05245,0.1676
+S1e U5 mortality ~ climate x poor,d_u5m,T,0.10036,0.33047,-0.54736,0.74807,0.7617
+S1e U5 mortality ~ climate x poor,d_u5m,T2,0.01548,0.01103,-0.00613,0.0371,0.1619
+S1e U5 mortality ~ climate x poor,d_u5m,P,1.07331,0.32432,0.43764,1.70898,0.0011
+S1e U5 mortality ~ climate x poor,d_u5m,P2,-0.19004,0.07356,-0.33421,-0.04587,0.0105
+S1e U5 mortality ~ climate x poor,d_u5m,T_poor,-0.23581,0.49838,-1.21264,0.74103,0.6366
+S1e U5 mortality ~ climate x poor,d_u5m,T2_poor,-0.00975,0.01413,-0.03745,0.01795,0.4911
+S2a Growth ~ climate,growth,T,1.54782,0.43131,0.70244,2.3932,0.0004
+S2a Growth ~ climate,growth,T2,-0.04319,0.01193,-0.06657,-0.01981,0.0004
+S2a Growth ~ climate,growth,P,0.25145,0.53973,-0.80641,1.30931,0.6418
+S2a Growth ~ climate,growth,P2,-0.12212,0.10932,-0.33638,0.09214,0.2653
+S2b Growth ~ climate + health,growth,T,1.58665,0.40742,0.78812,2.38519,0.0001
+S2b Growth ~ climate + health,growth,T2,-0.04178,0.01116,-0.06366,-0.0199,0.0002
+S2b Growth ~ climate + health,growth,P,0.61779,0.55958,-0.47899,1.71457,0.271
+S2b Growth ~ climate + health,growth,P2,-0.18727,0.11535,-0.41336,0.03883,0.1062
+S2b Growth ~ climate + health,growth,d_u5m,-0.28207,0.05133,-0.38268,-0.18146,0.0
+S2b Growth ~ climate + health,growth,d_le,0.31747,0.18279,-0.04081,0.67575,0.084
+S2c Growth ~ heat days,growth,heat_days,-0.00419,0.00981,-0.02342,0.01505,0.6701
+S2c Growth ~ heat days,growth,P,0.21941,0.5223,-0.8043,1.24312,0.6749
+S2c Growth ~ heat days,growth,P2,-0.10753,0.10729,-0.31781,0.10275,0.3174
+S2d Growth ~ climate x poor,growth,T,0.90835,0.36675,0.18952,1.62718,0.0141
+S2d Growth ~ climate x poor,growth,T2,-0.02978,0.01217,-0.05363,-0.00593,0.0153
+S2d Growth ~ climate x poor,growth,P,0.21881,0.52541,-0.811,1.24863,0.6775
+S2d Growth ~ climate x poor,growth,P2,-0.10918,0.10671,-0.31834,0.09998,0.3075
+S2d Growth ~ climate x poor,growth,T_poor,1.27816,1.16765,-1.01043,3.56674,0.275
+S2d Growth ~ climate x poor,growth,T2_poor,-0.02378,0.0283,-0.07924,0.03169,0.4018
+S2e Growth ~ heat days x poor,growth,heat_days,-0.01664,0.01651,-0.04899,0.01572,0.3148
+S2e Growth ~ heat days x poor,growth,heat_poor,0.01705,0.02088,-0.02388,0.05798,0.4152
+S2e Growth ~ heat days x poor,growth,P,0.23987,0.51979,-0.77891,1.25866,0.645
+S2e Growth ~ heat days x poor,growth,P2,-0.1114,0.10701,-0.32115,0.09834,0.2991
+"R1 Growth ~ climate, country trends",growth,T,0.56429,0.22781,0.11777,1.01081,0.0141
+"R1 Growth ~ climate, country trends",growth,T2,-0.02476,0.00691,-0.0383,-0.01122,0.0004
+"R1 Growth ~ climate, country trends",growth,P,0.45674,0.50431,-0.53171,1.44518,0.3662
+"R1 Growth ~ climate, country trends",growth,P2,-0.1319,0.1056,-0.33888,0.07507,0.2131
+R2 Growth (not winsorised) ~ climate,growth_raw,T,1.42401,0.57899,0.28918,2.55883,0.0148
+R2 Growth (not winsorised) ~ climate,growth_raw,T2,-0.03682,0.01552,-0.06723,-0.00641,0.0186
+R2 Growth (not winsorised) ~ climate,growth_raw,P,0.33943,0.67204,-0.97776,1.65663,0.6141
+R2 Growth (not winsorised) ~ climate,growth_raw,P2,-0.1404,0.15041,-0.43519,0.1544,0.3517
+"R3 Growth ~ climate, excl. 2020-21",growth,T,1.15959,0.41838,0.33956,1.97962,0.0061
+"R3 Growth ~ climate, excl. 2020-21",growth,T2,-0.03283,0.01156,-0.05549,-0.01018,0.005
+"R3 Growth ~ climate, excl. 2020-21",growth,P,0.24904,0.55513,-0.83901,1.33708,0.6542
+"R3 Growth ~ climate, excl. 2020-21",growth,P2,-0.10957,0.12417,-0.35294,0.13381,0.3786
+R4 Growth ~ climate + lagged T,growth,T,1.07823,0.3913,0.31128,1.84518,0.0064
+R4 Growth ~ climate + lagged T,growth,T2,-0.03178,0.01134,-0.05402,-0.00955,0.0056
+R4 Growth ~ climate + lagged T,growth,P,0.07544,0.525,-0.95355,1.10444,0.8859
+R4 Growth ~ climate + lagged T,growth,P2,-0.08166,0.10637,-0.29015,0.12683,0.4436
+R4 Growth ~ climate + lagged T,growth,T_lag,0.21163,0.15539,-0.09294,0.51619,0.1748
+"R5 U5 mortality ~ climate, country trends",d_u5m,T,0.03644,0.16335,-0.28372,0.35661,0.8237
+"R5 U5 mortality ~ climate, country trends",d_u5m,T2,0.00294,0.00542,-0.00768,0.01356,0.5884
+"R5 U5 mortality ~ climate, country trends",d_u5m,P,1.05663,0.27792,0.5119,1.60136,0.0002
+"R5 U5 mortality ~ climate, country trends",d_u5m,P2,-0.23652,0.06276,-0.35953,-0.11351,0.0002
