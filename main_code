@@ -1,0 +1,133 @@
+"""
+Hybrid LSTM-XGBoost prediction of GDP per capita growth from climate and
+health shocks (country-year panel, 1990-2023).
+
+Question answered:
+    Do recent climate conditions and health shocks help PREDICT next-year...
+    more precisely, this year's GDP per capita growth, beyond what past growth
+    already tells us?  (Prediction, not causal inference)
+
+Inputs for country c, year t  (window of WINDOW years, t-WINDOW+1 ... t)
+    climate block   : temperature, extreme-heat days, extreme-cold days,
+                      precipitation, heavy-rain days  (years up to t)
+    health block    : change in under-5 mortality, change in life expectancy
+                      (lagged one year: known only up to t-1)
+    economic block  : GDP growth (lagged one year), log GDP pc (lagged)
+    context         : below-median baseline income flag
+
+Models (same windows, same years, same test set)
+    Persistence         this year's growth = last year's growth
+    Country mean        mean growth of the country in the training years
+    Ridge               linear model on the flattened window
+    XGBoost             gradient-boosted trees on the flattened window
+    LSTM                the window as a sequence (years x features)
+    Hybrid              LSTM, then XGBoost learns the LSTM's residuals
+
+Split by calendar year: train targets <= 2010, validation 2011-2015,
+test 2016-2023. Test results are also reported without 2020-21 (COVID).
+
+For the hybrid, each block is shuffled across test
+windows and the rise in RMSE is recorded (permutation importance). This
+answered "how much does the model rely on climate vs health vs past growth?"
+
+Needs:  numpy pandas scikit-learn xgboost tensorflow matplotlib
+"""
+
+import json
+import os
+import sys
+
+import numpy as np
+import pandas as pd
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from sklearn.linear_model import RidgeCV
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.preprocessing import StandardScaler
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "code"))
+from importlib import import_module
+
+panel_mod = import_module("01_panel_analysis")
+
+OUT = os.path.join(ROOT, "outputs", "ml")
+SEED = 42
+WINDOW = 5
+TRAIN_END, VAL_END = 2010, 2015
+TARGET = "growth"
+
+BLOCKS = {
+    "climate": ["T", "heat_days", "extreme_cold_days", "P", "heavy_rain_days"],
+    "health": ["d_u5m_lag1", "d_le_lag1"],
+    "economy": ["growth_lag1", "log_gdp_lag1"],
+    "context": ["poor"],
+}
+FEATURES = [f for b in BLOCKS.values() for f in b]
+
+
+# --------------------------------------------------------------------------
+# Data
+# --------------------------------------------------------------------------
+def prepare():
+    p = panel_mod.build_panel()
+    g = p.groupby("std_country")
+    consecutive = g["year"].diff() == 1
+    for src, dst in [("d_u5m", "d_u5m_lag1"), ("d_le", "d_le_lag1"), ("growth", "growth_lag1")]:
+        p[dst] = np.where(consecutive, g[src].shift(1), np.nan)
+
+#################################################################################
+Runs 02_hybrid_model.py with scikit-learn stand-ins for XGBoost and the LSTM
+(for environments where xgboost / tensorflow are not installed).
+#################################################################################
+
+
+    XGBoost -> HistGradientBoostingRegressor (early stopping on validation)
+    LSTM    -> MLPRegressor on the flattened window (no recurrent structure)
+
+Results are INDICATIVE only: run 02_hybrid_model.py with the real libraries
+for the reported numbers.
+"""
+import os
+import sys
+from importlib import import_module
+
+import numpy as np
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.neural_network import MLPRegressor
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+hm = import_module("02_hybrid_model")
+
+
+class StandInLSTM:
+    def __init__(self):
+        self.m = MLPRegressor(hidden_layer_sizes=(32, 16), alpha=1e-2, early_stopping=True,
+                              max_iter=500, random_state=0)
+
+    def fit(self, X, y):
+        self.m.fit(X.reshape(len(X), -1), y)
+
+    def predict(self, X, verbose=0):
+        return self.m.predict(X.reshape(len(X), -1))
+
+
+def fit_hgb(m, Xtr, ytr, Xva, yva):
+    # use the validation set for early stopping, as XGBoost does
+    X = np.vstack([Xtr, Xva]); y = np.concatenate([ytr, yva])
+    m.set_params(validation_fraction=len(yva) / len(y))
+    return m.fit(X, y)
+
+
+hm.build_lstm = lambda w, f: StandInLSTM()
+hm.fit_lstm = lambda m, Xtr, ytr, Xva, yva: (m.fit(Xtr, ytr), {"loss": []})[1]
+hm.predict_lstm = lambda m, X: m.predict(X)
+hm.make_xgb = lambda: HistGradientBoostingRegressor(
+    max_depth=3, learning_rate=0.03, max_iter=1000, l2_regularization=5.0,
+    min_samples_leaf=20, early_stopping=True, n_iter_no_change=50, random_state=0)
+hm.fit_xgb = fit_hgb
+
+if __name__ == "__main__":
+    hm.main(out_dir=os.path.join(hm.ROOT, "outputs", "ml_standin"))
