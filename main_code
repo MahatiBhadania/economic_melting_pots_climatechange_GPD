@@ -1,4 +1,4 @@
-"""
+
 Hybrid LSTM-XGBoost prediction of GDP per capita growth from climate and
 health shocks (country-year panel, 1990-2023).
 
@@ -30,8 +30,7 @@ For the hybrid, each block is shuffled across test
 windows and the rise in RMSE is recorded (permutation importance). This
 answered "how much does the model rely on climate vs health vs past growth?"
 
-Needs:  numpy pandas scikit-learn xgboost tensorflow matplotlib
-"""
+#################################################################################
 
 import json
 import os
@@ -40,6 +39,42 @@ import sys
 import numpy as np
 import pandas as pd
 import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from sklearn.linear_model import RidgeCV
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.preprocessing import StandardScaler
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "code"))
+from importlib import import_module
+
+panel_mod = import_module("01_panel_analysis")
+
+OUT = os.path.join(ROOT, "outputs", "ml")
+SEED = 42
+WINDOW = 5
+TRAIN_END, VAL_END = 2010, 2015
+TARGET = "growth"
+
+BLOCKS = {
+    "climate": ["T", "heat_days", "extreme_cold_days", "P", "heavy_rain_days"],
+    "health": ["d_u5m_lag1", "d_le_lag1"],
+    "economy": ["growth_lag1", "log_gdp_lag1"],
+    "context": ["poor"],
+}
+FEATURES = [f for b in BLOCKS.values() for f in b]
+
+# --------------------------------------------------------------------------
+# Data
+# --------------------------------------------------------------------------
+def prepare():
+    p = panel_mod.build_panel()
+    g = p.groupby("std_country")
+    consecutive = g["year"].diff() == 1
+    for src, dst in [("d_u5m", "d_u5m_lag1"), ("d_le", "d_le_lag1"), ("growth", "growth_lag1")]:
+        p[dst] = np.where(consecutive, g[src].shift(1), np.nan)
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -77,6 +112,191 @@ def prepare():
     consecutive = g["year"].diff() == 1
     for src, dst in [("d_u5m", "d_u5m_lag1"), ("d_le", "d_le_lag1"), ("growth", "growth_lag1")]:
         p[dst] = np.where(consecutive, g[src].shift(1), np.nan)
+    p["log_gdp_lag1"] = np.where(consecutive, np.log(g["gdp_pc_const2015"].shift(1)), np.nan)
+    # runs of consecutive years; windows never cross a gap
+    p["segment"] = (~consecutive).astype(int).groupby(p["std_country"]).cumsum()
+    p["split"] = np.where(p["year"] <= TRAIN_END, "train",
+                          np.where(p["year"] <= VAL_END, "val", "test"))
+    return p.reset_index(drop=True)
+
+
+def scale(p):
+    train = p["split"] == "train"
+    xs = StandardScaler().fit(p.loc[train, FEATURES])
+    ys = StandardScaler().fit(p.loc[train, [TARGET]].dropna())
+    q = p.copy()
+    q[FEATURES] = xs.transform(p[FEATURES])
+    q["y_s"] = ys.transform(p[[TARGET]]).ravel()
+    return q, ys
+
+
+def windows(q, window=WINDOW):
+    vals, y = q[FEATURES].to_numpy(float), q["y_s"].to_numpy(float)
+    X, Y, idx = [], [], []
+    for _, grp in q.groupby(["std_country", "segment"], sort=False):
+        rows_all = grp.index.to_numpy()
+        for end in range(window - 1, len(rows_all)):
+            rows = rows_all[end - window + 1:end + 1]
+            w = vals[rows]
+            if np.isnan(w).any() or np.isnan(y[rows[-1]]):
+                continue
+            X.append(w); Y.append(y[rows[-1]]); idx.append(rows[-1])
+    return np.stack(X), np.array(Y), np.array(idx)
+
+
+# --------------------------------------------------------------------------
+# Models (small functions so they can be swapped for testing)
+# --------------------------------------------------------------------------
+def build_lstm(window, n_features):
+    import tensorflow as tf
+    from tensorflow.keras.layers import LSTM, Dense, Dropout, Input
+    from tensorflow.keras.models import Sequential
+    tf.random.set_seed(SEED)
+    m = Sequential([Input(shape=(window, n_features)), LSTM(32), Dropout(0.2),
+                    Dense(16, activation="relu"), Dense(1)])
+    m.compile(optimizer="adam", loss="mse")
+    return m
+
+
+def fit_lstm(m, Xtr, ytr, Xva, yva):
+    from tensorflow.keras.callbacks import EarlyStopping
+    h = m.fit(Xtr, ytr, validation_data=(Xva, yva), epochs=300, batch_size=64, verbose=0,
+              callbacks=[EarlyStopping(monitor="val_loss", patience=20, restore_best_weights=True)])
+    return h.history
+
+
+def predict_lstm(m, X):
+    return np.asarray(m.predict(X, verbose=0)).ravel()
+
+
+def make_xgb():
+    from xgboost import XGBRegressor
+    return XGBRegressor(n_estimators=1000, learning_rate=0.02, max_depth=3, subsample=0.8,
+                        colsample_bytree=0.8, min_child_weight=10, reg_lambda=5,
+                        objective="reg:squarederror", early_stopping_rounds=50,
+                        random_state=SEED, n_jobs=-1)
+
+
+def fit_xgb(m, Xtr, ytr, Xva, yva):
+    m.fit(Xtr, ytr, eval_set=[(Xva, yva)], verbose=False)
+    return m
+
+
+# --------------------------------------------------------------------------
+# Evaluation helpers
+# --------------------------------------------------------------------------
+def scores(y, yhat):
+    return {"MAE": mean_absolute_error(y, yhat), "RMSE": float(np.sqrt(mean_squared_error(y, yhat))),
+            "R2": r2_score(y, yhat)}
+
+
+def main(out_dir=OUT):
+    np.random.seed(SEED)
+    os.makedirs(out_dir, exist_ok=True)
+    p = prepare()
+    q, ys = scale(p)
+    X, y, idx = windows(q)
+    split = q.loc[idx, "split"].to_numpy()
+    tr, va, te = split == "train", split == "val", split == "test"
+    inv = lambda s: ys.inverse_transform(np.asarray(s).reshape(-1, 1)).ravel()
+    flat = X.reshape(len(X), -1)
+    print(f"Windows: train {tr.sum()}, val {va.sum()}, test {te.sum()}; "
+          f"window {X.shape[1]} years x {X.shape[2]} features")
+
+    y_test = p.loc[idx[te], TARGET].to_numpy()
+    years_test = p.loc[idx[te], "year"].to_numpy()
+    preds = {}
+
+    preds["Persistence"] = p.loc[idx[te], "growth_lag1"].to_numpy()
+    cmean = p[p["split"] == "train"].groupby("std_country")[TARGET].mean()
+    preds["Country mean"] = p.loc[idx[te], "std_country"].map(cmean).fillna(
+        p.loc[p["split"] == "train", TARGET].mean()).to_numpy()
+
+    trva = tr | va
+    ridge = RidgeCV(alphas=np.logspace(-2, 4, 25)).fit(flat[trva], y[trva])
+    preds["Ridge (linear)"] = inv(ridge.predict(flat[te]))
+
+    xgb = fit_xgb(make_xgb(), flat[tr], y[tr], flat[va], y[va])
+    preds["XGBoost"] = inv(xgb.predict(flat[te]))
+
+    lstm = build_lstm(X.shape[1], X.shape[2])
+    hist = fit_lstm(lstm, X[tr], y[tr], X[va], y[va])
+    l_tr, l_va, l_te = (predict_lstm(lstm, X[m]) for m in (tr, va, te))
+    preds["LSTM"] = inv(l_te)
+
+    H = lambda F, l: np.column_stack([F, l])
+    resid = fit_xgb(make_xgb(), H(flat[tr], l_tr), y[tr] - l_tr, H(flat[va], l_va), y[va] - l_va)
+
+    def hybrid_predict(Xs):
+        l = predict_lstm(lstm, Xs)
+        return l + resid.predict(H(Xs.reshape(len(Xs), -1), l))
+
+    preds["Hybrid (LSTM + XGBoost residuals)"] = inv(hybrid_predict(X[te]))
+
+    # ---- Scores ---------------------------------------------------------------
+    no_covid = ~np.isin(years_test, [2020, 2021])
+    rows = []
+    for k, v in preds.items():
+        rows.append({"model": k, "test": "2016-2023", **scores(y_test, v)})
+        rows.append({"model": k, "test": "2016-2023 excl. 2020-21",
+                     **scores(y_test[no_covid], v[no_covid])})
+    res = pd.DataFrame(rows).round(3)
+    res.to_csv(os.path.join(out_dir, "test_scores.csv"), index=False)
+
+    poor = p.loc[idx[te], "poor"].to_numpy() == 1
+    by_inc = [{"model": k, "group": gname, "n": int(m.sum()), **scores(y_test[m], v[m])}
+              for k, v in preds.items()
+              for gname, m in [("Below-median income", poor & no_covid),
+                               ("Above-median income", ~poor & no_covid)]]
+    pd.DataFrame(by_inc).round(3).to_csv(os.path.join(out_dir, "test_scores_by_income.csv"), index=False)
+
+    # ---- Block permutation importance (hybrid, test excl. COVID years) --------
+    rng = np.random.default_rng(SEED)
+    Xt = X[te][no_covid]
+    base_rmse = scores(y_test[no_covid], inv(hybrid_predict(Xt)))["RMSE"]
+    imp = []
+    for block, cols in BLOCKS.items():
+        j = [FEATURES.index(c) for c in cols]
+        rises = []
+        for _ in range(20):
+            Xp = Xt.copy()
+            perm = rng.permutation(len(Xp))
+            Xp[:, :, j] = Xp[perm][:, :, j]
+            rises.append(scores(y_test[no_covid], inv(hybrid_predict(Xp)))["RMSE"] - base_rmse)
+        imp.append({"block": block, "features": ", ".join(cols),
+                    "RMSE_increase_mean": np.mean(rises), "RMSE_increase_sd": np.std(rises)})
+    imp = pd.DataFrame(imp).sort_values("RMSE_increase_mean", ascending=False).round(4)
+    imp.to_csv(os.path.join(out_dir, "block_importance_hybrid.csv"), index=False)
+
+    out = p.loc[idx[te], ["std_country", "year", "poor", TARGET]].copy()
+    for k, v in preds.items():
+        out[k] = np.round(v, 3)
+    out.to_csv(os.path.join(out_dir, "test_predictions.csv"), index=False)
+
+    # ---- Figures --------------------------------------------------------------
+    r = res[res["test"] == "2016-2023 excl. 2020-21"].sort_values("RMSE")
+    fig, ax = plt.subplots(1, 2, figsize=(13, 4.5))
+    ax[0].barh(r["model"], r["RMSE"], color=["#b5452a" if "Hybrid" in m else "#8c8c8c" for m in r["model"]])
+    ax[0].invert_yaxis()
+    ax[0].set(xlabel="RMSE, GDP pc growth (pp)", title="Test 2016-2023 excl. 2020-21: lower is better")
+    ax[1].barh(imp["block"], imp["RMSE_increase_mean"], xerr=imp["RMSE_increase_sd"], color="#1f6f8b")
+    ax[1].invert_yaxis()
+    ax[1].set(xlabel="RMSE increase when block is shuffled (pp)", title="What the hybrid relies on")
+    fig.tight_layout()
+    fig.savefig(os.path.join(out_dir, "fig3_ml_performance_and_importance.png"), dpi=200, bbox_inches="tight")
+    plt.close(fig)
+
+    with open(os.path.join(out_dir, "settings.json"), "w") as f:
+        json.dump({"window": WINDOW, "train_end": TRAIN_END, "val_end": VAL_END,
+                   "blocks": BLOCKS, "seed": SEED,
+                   "lstm_epochs": len(hist.get("loss", []))}, f, indent=2)
+    print(res.to_string(index=False))
+    print(imp.to_string(index=False))
+    return res, imp
+
+
+if __name__ == "__main__":
+    main()
 
 #################################################################################
 Runs 02_hybrid_model.py with scikit-learn stand-ins for XGBoost and the LSTM
@@ -86,10 +306,8 @@ Runs 02_hybrid_model.py with scikit-learn stand-ins for XGBoost and the LSTM
 
     XGBoost -> HistGradientBoostingRegressor (early stopping on validation)
     LSTM    -> MLPRegressor on the flattened window (no recurrent structure)
+#=================================================================================
 
-Results are INDICATIVE only: run 02_hybrid_model.py with the real libraries
-for the reported numbers.
-"""
 import os
 import sys
 from importlib import import_module
