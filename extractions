@@ -1,0 +1,48 @@
+
+import os
+import sqlite3
+import sys
+
+import numpy as np
+import pandas as pd
+
+db = sys.argv[1] if len(sys.argv) > 1 else "glohead_v1.0.db"
+out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                   "data", "panel_climate_health_gdp.csv")
+con = sqlite3.connect(db)
+
+# World Bank indicators (some appear twice under different names: keep one)
+wb_codes = {
+    "NY.GDP.PCAP.KD": "gdp_pc_const2015",
+    "SP.DYN.LE00.IN": "life_expectancy",
+    "SH.DYN.MORT": "u5_mortality",
+    "SH.XPD.CHEX.GD.ZS": "health_exp_pct_gdp",
+    "SP.POP.TOTL": "population",
+    "SP.URB.TOTL.IN.ZS": "urban_pct",
+}
+wb = pd.read_sql(
+    "SELECT std_country, country_code, year, indicator_code, value FROM world_bank "
+    f"WHERE indicator_code IN ({','.join('?' * len(wb_codes))})", con, params=list(wb_codes))
+iso = wb.dropna(subset=["country_code"]).groupby("std_country")["country_code"].first()
+wb = (wb.groupby(["std_country", "year", "indicator_code"])["value"].mean()
+        .unstack().rename(columns=wb_codes).reset_index())
+
+# ERA5 (one reference city per country; duplicated country-years averaged)
+era_cols = ["annual_temp_mean", "annual_temp_max", "annual_temp_min", "extreme_heat_days",
+            "extreme_cold_days", "annual_precipitation", "heavy_rain_days"]
+era = pd.read_sql(f"SELECT std_country, year, city, {', '.join(era_cols)} FROM era5_climate", con)
+city = era.groupby("std_country")["city"].first()
+era = era.groupby(["std_country", "year"])[era_cols].mean().reset_index()
+
+pm = pd.read_sql("SELECT std_country, year, pm25_population_weighted FROM pm25_pollution", con)
+pm = pm.groupby(["std_country", "year"]).mean(numeric_only=True).reset_index()
+
+panel = (wb.merge(era, on=["std_country", "year"], how="inner")
+           .merge(pm, on=["std_country", "year"], how="left"))
+panel["iso3"] = panel["std_country"].map(iso)
+panel["era5_city"] = panel["std_country"].map(city)
+panel = panel.sort_values(["std_country", "year"])
+panel.to_csv(out, index=False)
+print(f"Wrote {out}: {len(panel)} rows, {panel['std_country'].nunique()} countries, "
+      f"{panel['year'].min()}-{panel['year'].max()}")
+print(panel.notna().mean().round(3).to_string())
